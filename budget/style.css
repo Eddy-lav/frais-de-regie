@@ -304,3 +304,4 @@ div.pro p{margin:0;font-size:.92rem}
 .balplot .dot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface);pointer-events:none}
 .balplot .lowlab{position:absolute;transform:translate(-50%,6px);font-size:.75rem;color:var(--muted);white-space:nowrap;pointer-events:none}
 .balaxis{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted)}
+#bankCard select{min-height:38px;padding:6px 10px;max-width:220px}
