@@ -248,10 +248,10 @@ function renderMois() {
   </section>`;
   $("btnSetBal")?.addEventListener("click", () => editAccount(s.main));
   $("catsMore")?.addEventListener("click", () => { catsOpen = !catsOpen; renderMois(); });
-  $("goOps").onclick = () => { opsMonth = s.month; opsFilter.all = false; opsFilter.cat = ""; opsFilter.q = ""; $("fSearch").value = ""; show("ops"); };
+  $("goOps").onclick = () => { opsMonth = s.month; resetOpsFilter(); opsFilter.acc = s.main.id; show("ops"); };
   // une catégorie -> ses opérations du mois ; une grosse dépense -> sa fiche
   for (const b of el.querySelectorAll("[data-cat]")) b.onclick = () => {
-    opsMonth = s.month; opsFilter.all = false; opsFilter.cat = b.dataset.cat; opsFilter.acc = s.main.id; opsFilter.q = ""; $("fSearch").value = ""; show("ops");
+    opsMonth = s.month; resetOpsFilter(); opsFilter.cat = b.dataset.cat; opsFilter.acc = s.main.id; show("ops");
   };
   for (const b of el.querySelectorAll("[data-tx]")) b.onclick = () => editTx(S.list("txs").find(t => t.id === b.dataset.tx));
   for (const b of el.querySelectorAll("[data-reimb]")) b.onclick = () => {
@@ -272,13 +272,37 @@ function renderMois() {
 }
 
 /* ---------- Opérations ---------- */
-const opsFilter = { acc: "", cat: "", q: "", all: false };
-$("mAll").onclick = () => { opsFilter.all = !opsFilter.all; renderOps(); scrollTo({ top: 0 }); };
+const OPS0 = { cat: "", q: "", per: "month", from: "", to: "", sens: "", min: "", max: "" };
+const opsFilter = { acc: "", ...OPS0 };
+function resetOpsFilter() { Object.assign(opsFilter, OPS0); syncOpsInputs(); }
+function syncOpsInputs() {
+  $("fSearch").value = opsFilter.q; $("fFrom").value = opsFilter.from; $("fTo").value = opsFilter.to;
+  $("fMin").value = opsFilter.min; $("fMax").value = opsFilter.max;
+  for (const r of document.querySelectorAll("input[name=per]")) r.checked = r.value === opsFilter.per;
+  for (const r of document.querySelectorAll("input[name=sens]")) r.checked = r.value === opsFilter.sens;
+}
 $("mPrev").onclick = () => { opsMonth = L.prevMonths(opsMonth, 1)[0]; renderOps(); };
 $("mNext").onclick = () => { const [y, m] = opsMonth.split("-").map(Number); opsMonth = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; renderOps(); };
 $("fAcc").onchange = e => { opsFilter.acc = e.target.value; renderOps(); };
 $("fCat").onchange = e => { opsFilter.cat = e.target.value; renderOps(); };
 $("fSearch").oninput = e => { opsFilter.q = e.target.value; renderOps(); };
+for (const id of ["fFrom", "fTo", "fMin", "fMax"]) $(id).oninput = e => { opsFilter[{ fFrom: "from", fTo: "to", fMin: "min", fMax: "max" }[id]] = e.target.value; renderOps(); };
+for (const r of document.querySelectorAll("input[name=per]")) r.onchange = () => {
+  opsFilter.per = r.value;
+  if (r.value === "range" && !opsFilter.from) { opsFilter.from = opsMonth + "-01"; opsFilter.to = L.todayStr(); syncOpsInputs(); }
+  renderOps();
+};
+for (const r of document.querySelectorAll("input[name=sens]")) r.onchange = () => { opsFilter.sens = r.value; renderOps(); };
+$("fToggle").onclick = () => { const o = $("fToggle").getAttribute("aria-expanded") !== "true"; $("fToggle").setAttribute("aria-expanded", String(o)); $("fMore").classList.toggle("open", o); };
+$("fChips").onclick = e => {
+  const b = e.target.closest("[data-clear]"); if (!b) return;
+  const k = b.dataset.clear;
+  if (k === "all") { const acc = opsFilter.acc; resetOpsFilter(); opsFilter.acc = acc; }
+  else if (k === "amt") opsFilter.min = opsFilter.max = "";
+  else if (k === "per") opsFilter.per = "month";
+  else opsFilter[k] = "";
+  syncOpsInputs(); renderOps();
+};
 
 function renderOps() {
   const accs = S.list("accounts").filter(a => a.kind !== "credit");
@@ -286,24 +310,42 @@ function renderOps() {
   $("fAcc").innerHTML = accs.map(a => `<option value="${a.id}"${a.id === opsFilter.acc ? " selected" : ""}>${esc(a.name)}</option>`).join("");
   $("fCat").innerHTML = `<option value="">Toutes les catégories</option>` + catOptions(opsFilter.cat);
   $("fCat").value = opsFilter.cat;
-  $("mLabel").textContent = opsFilter.all ? "Toutes les dates" : mLong(opsMonth);
-  $("mLabel").style.textTransform = opsFilter.all ? "none" : "";
-  $("mAll").setAttribute("aria-pressed", String(opsFilter.all));
-  $("mPrev").hidden = $("mNext").hidden = opsFilter.all;
-  const q = L.normLabel(opsFilter.q).trim();
-  const txs = S.list("txs").filter(t => t.accountId === opsFilter.acc && (opsFilter.all || L.ym(t.date) === opsMonth) && (!opsFilter.cat || t.cat === opsFilter.cat)
+  const F = opsFilter, per = F.per;
+  $("mLabel").textContent = mLong(opsMonth);
+  $("monthNav").hidden = per !== "month";
+  $("rangeBox").hidden = per !== "range";
+  const lo = F.min === "" ? null : Math.abs(num(F.min)), hi = F.max === "" ? null : Math.abs(num(F.max));
+  // pastilles des filtres actifs (le compte n'en est pas un : il y en a toujours un)
+  const chips = [];
+  if (per === "all") chips.push(["per", "Toutes les dates"]);
+  if (per === "range") chips.push(["per", `Du ${F.from ? dShort(F.from) : "début"} au ${F.to ? dShort(F.to) : "aujourd'hui"}`]);
+  if (F.sens) chips.push(["sens", F.sens === "out" ? "Débits" : "Crédits"]);
+  if (F.cat) chips.push(["cat", catName(F.cat)]);
+  if (lo != null || hi != null) chips.push(["amt", lo != null && hi != null ? `${eur0(lo)} à ${eur0(hi)}` : lo != null ? `${eur0(lo)} et plus` : `Jusqu'à ${eur0(hi)}`]);
+  if (F.q.trim()) chips.push(["q", `« ${F.q.trim()} »`]);
+  const nMore = [F.sens, F.cat, lo ?? hi].filter(v => v != null && v !== "").length;
+  $("fCount").hidden = !nMore; $("fCount").textContent = nMore;
+  $("fChips").hidden = !chips.length;
+  $("fChips").innerHTML = chips.map(([k, l]) => `<button type="button" class="fchip" data-clear="${k}" aria-label="Retirer le filtre ${esc(l)}">${esc(l)}<span aria-hidden="true">×</span></button>`).join("")
+    + (chips.length > 1 ? `<button type="button" class="linkbtn" data-clear="all">Effacer</button>` : "");
+  const q = L.normLabel(F.q).trim();
+  const inPeriod = d => per === "all" ? true : per === "range" ? (!F.from || d >= F.from) && (!F.to || d <= F.to) : L.ym(d) === opsMonth;
+  const txs = S.list("txs").filter(t => t.accountId === F.acc && inPeriod(t.date) && (!F.cat || t.cat === F.cat)
+    && (!F.sens || (F.sens === "out" ? t.amount < 0 : t.amount > 0))
+    && (lo == null || Math.abs(t.amount) >= lo) && (hi == null || Math.abs(t.amount) <= hi)
     && (!q || L.normLabel(t.label + " " + (t.detail || "") + " " + (t.note || "")).includes(q))).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || "").localeCompare(a.createdAt || ""));
+  renderBalChart(F, per, inPeriod);
   const dep = -txs.filter(t => L.catType(t.cat) === "dep").reduce((s, t) => s + t.amount, 0);
   const rev = txs.filter(t => L.catType(t.cat) === "rev").reduce((s, t) => s + t.amount, 0);
   const isSav = S.list("accounts").find(a => a.id === opsFilter.acc)?.kind === "epargne";
   const inn = txs.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0), out = -txs.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0);
   $("opsTotals").textContent = !txs.length ? "" : `${txs.length} opération${txs.length > 1 ? "s" : ""}. ` + (isSav ? `Versé ${eur(inn)}, retiré ${eur(out)}.` : `Dépensé ${eur(dep)}, rentré ${eur(rev)}.`);
-  if (!txs.length) { $("opsList").innerHTML = `<p class="empty">Aucune opération${opsFilter.all ? "" : " ce mois-ci"}${opsFilter.cat || q ? " avec ces filtres" : ""}.</p>`; return; }
+  if (!txs.length) { $("opsList").innerHTML = `<p class="empty">Aucune opération${per === "month" ? " ce mois-ci" : " sur cette période"}${chips.some(c => c[0] !== "per") ? " avec ces filtres" : ""}.</p>`; return; }
   const linkedIds = new Set(fraisData().exp.filter(x => x.txId).map(x => x.txId));
   const days = new Map();
   for (const t of txs) days.set(t.date, (days.get(t.date) || []).concat(t));
   let lastM = "";
-  $("opsList").innerHTML = [...days].map(([d, ts]) => `${opsFilter.all && L.ym(d) !== lastM ? `<h2 class="mhead">${esc(mLong(lastM = L.ym(d)).replace(/^./, c => c.toUpperCase()))}</h2>` : ""}<div class="day"><h3>${esc(dLong(d))}</h3><div class="card">${ts.map(t => {
+  $("opsList").innerHTML = [...days].map(([d, ts]) => `${per !== "month" && L.ym(d) !== lastM ? `<h2 class="mhead">${esc(mLong(lastM = L.ym(d)).replace(/^./, c => c.toUpperCase()))}</h2>` : ""}<div class="day"><h3>${esc(dLong(d))}</h3><div class="card">${ts.map(t => {
     const ty = L.catType(t.cat);
     return `<button type="button" class="op${ty === "int" || ty === "epa" ? " ignored" : ""}" data-id="${t.id}">
       ${ico(t.cat)}<span class="lab">${esc(L.displayName(t))}${t.manual ? `<span class="tag">à la main</span>` : ""}${linkedIds.has(t.id) ? `<span class="tag pro">Frais pro</span>` : ""}</span>
@@ -311,6 +353,52 @@ function renderOps() {
       <span class="cat">${esc(txSub(t))}</span></button>`;
   }).join("")}</div></div>`).join("");
   for (const b of $("opsList").querySelectorAll(".op")) b.onclick = () => editTx(S.list("txs").find(t => t.id === b.dataset.id));
+}
+
+/* ---------- courbe du solde (compte choisi, période choisie) ---------- */
+function renderBalChart(F, per, inPeriod) {
+  const box = $("balChart"), acc = S.list("accounts").find(a => a.id === F.acc), all = S.list("txs").filter(t => t.accountId === F.acc);
+  const now = acc ? L.balanceOf(acc, all) : null;
+  if (now == null || !all.length) { box.hidden = true; return; }
+  const today = L.todayStr();
+  let from = per === "month" ? opsMonth + "-01" : per === "range" ? (F.from || "") : "";
+  let to = per === "month" ? `${opsMonth}-${String(L.lastDayOfMonth(opsMonth)).padStart(2, "0")}` : per === "range" ? (F.to || today) : today;
+  const first = all.reduce((m, t) => t.date < m ? t.date : m, today);
+  if (!from || from < first) from = first;
+  if (to > today) to = today;
+  if (from > to) { box.hidden = true; return; }
+  // solde en fin de journée = solde actuel − ce qui est passé après ce jour
+  const byDay = new Map(); for (const t of all) byDay.set(t.date, (byDay.get(t.date) || 0) + t.amount);
+  const days = []; for (let d = new Date(from + "T12:00"); ; d.setDate(d.getDate() + 1)) { const k = d.toISOString().slice(0, 10); if (k > to) break; days.push(k); }
+  let after = [...byDay].filter(([d]) => d > to).reduce((a, [, v]) => a + v, 0);
+  const pts = new Array(days.length);
+  for (let i = days.length - 1; i >= 0; i--) { pts[i] = { d: days[i], v: Math.round((now - after) * 100) / 100 }; after += byDay.get(days[i]) || 0; }
+  const step = Math.ceil(pts.length / 240), P = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+  if (P.length < 2) { box.hidden = true; return; }
+  const W = 640, H = 150, pl = 6, pr = 6, pt = 14, pb = 22;
+  const vs = P.map(p => p.v), lo = Math.min(0, ...vs), hi = Math.max(0, ...vs), span = hi - lo || 1;
+  const x = i => pl + i / (P.length - 1) * (W - pl - pr), y = v => pt + (hi - v) / span * (H - pt - pb);
+  const path = P.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  const minI = vs.indexOf(Math.min(...vs)), last = P[P.length - 1];
+  const fmtD = d => per === "month" ? dShort(d) : new Date(d + "T12:00").toLocaleDateString("fr-FR", { month: "short", year: "numeric" });
+  box.hidden = false;
+  box.innerHTML = `<figcaption><span>${esc(acc.name.toLowerCase().startsWith("compte") ? "Solde du " + acc.name.toLowerCase() : "Solde : " + acc.name)}</span><span class="money" id="balVal">${eur(last.v)}</span></figcaption>
+    <div class="balplot"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Solde du ${esc(acc.name)} du ${esc(dShort(P[0].d))} au ${esc(dShort(last.d))} : de ${eur0(P[0].v)} à ${eur0(last.v)}, au plus bas ${eur0(vs[minI])}">
+      <line class="zero" x1="0" x2="${W}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}"/>
+      <path class="area" d="${path}L${x(P.length - 1).toFixed(1)},${y(0).toFixed(1)}L${x(0).toFixed(1)},${y(0).toFixed(1)}Z"/>
+      <path class="ln" d="${path}" vector-effect="non-scaling-stroke"/>
+      <line class="cross" id="balCross" x1="0" x2="0" y1="${pt}" y2="${H - pb}" vector-effect="non-scaling-stroke" visibility="hidden"/>
+    </svg><span class="dot" id="balDot" hidden></span><span class="lowlab" style="left:${(x(minI) / W * 100).toFixed(1)}%;top:${(y(vs[minI]) / H * 100).toFixed(1)}%">${eur0(vs[minI])}</span></div>
+    <div class="balaxis"><span>${esc(fmtD(P[0].d))}</span><span>Pointillés : 0 €</span><span>${esc(fmtD(last.d))}</span></div>`;
+  const plot = box.querySelector(".balplot"), cross = $("balCross"), dot = $("balDot"), val = $("balVal");
+  const at = e => {
+    const r = plot.getBoundingClientRect(), i = Math.max(0, Math.min(P.length - 1, Math.round(((e.clientX - r.left) / r.width * W - pl) / (W - pl - pr) * (P.length - 1))));
+    const p = P[i]; cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    dot.hidden = false; dot.style.left = (x(i) / W * 100) + "%"; dot.style.top = (y(p.v) / H * 100) + "%";
+    val.textContent = `${dShort(p.d)} : ${eur(p.v)}`;
+  };
+  plot.onpointermove = at; plot.onpointerdown = at;
+  plot.onpointerleave = () => { cross.setAttribute("visibility", "hidden"); dot.hidden = true; val.textContent = eur(last.v); };
 }
 
 $("fab").onclick = () => openDialog(`
