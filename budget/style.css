@@ -118,8 +118,6 @@ button.line:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* ---------- opérations ---------- */
 .monthnav{display:flex;align-items:center;gap:8px}
 .monthnav h2{min-width:150px;text-align:center;text-transform:capitalize}
-.filters{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}
-@media (max-width:620px){.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}}
 .totals{margin:0;font-size:.9rem;color:var(--muted)}
 .ops{display:flex;flex-direction:column;gap:14px}
 .day h3{font-size:.85rem;color:var(--muted);font-weight:600;margin:0 0 4px}
@@ -249,3 +247,60 @@ div.pro h3{font-size:.95rem}
 body.on-frais .wrap{padding-bottom:0}
 div.pro p{margin:0;font-size:.92rem}
 .match>span:nth-child(2){display:flex;flex-direction:column;min-width:0}
+.mhead{margin-top:8px}
+
+/* ---------- barre de filtres des opérations ---------- */
+.fbar{display:flex;flex-direction:column;gap:10px;padding:12px}
+.fbar-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.fbar .seg{padding:3px}
+.fbar .seg span{padding:6px 12px;font-size:.9rem}
+.period{flex:0 0 auto}
+.fbar .monthnav h2{font-size:1.05rem;min-width:140px}
+.fbar .monthnav .btn.icon{min-height:36px;width:36px}
+.range,.amt{display:flex;align-items:center;gap:6px}
+.range span,.amt span{color:var(--muted);font-size:.9rem}
+.range input{min-height:38px;padding:6px 8px}
+.fbar-search{display:flex;gap:8px}
+.fbar-search input{flex:1}
+#fToggle{gap:6px}
+#fToggle b{background:var(--accent);color:var(--accent-fg);border-radius:999px;min-width:20px;height:20px;font-size:.78rem;display:inline-grid;place-items:center;padding:0 5px}
+.fbar-more{display:grid;grid-template-columns:auto 1fr 1fr 1.2fr;gap:8px;align-items:center}
+.fbar-more select,.fbar-more input{min-height:38px;padding:6px 10px}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:2px}
+.fchip{font:inherit;font-size:.85rem;font-weight:600;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:5px 8px 5px 11px;background:var(--accent-soft);color:var(--accent);cursor:pointer;min-height:32px}
+.fchip span{font-size:1.05rem;line-height:1;opacity:.7}
+.fchip:hover span{opacity:1}
+.fchip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (min-width:621px){#fToggle{display:none}}
+@media (max-width:620px){
+  .fbar-top{flex-direction:column;align-items:stretch}
+  .period{display:flex}.period label{flex:1}
+  .fbar .monthnav{justify-content:space-between}
+  .range input{flex:1;min-width:0}
+  .fbar-more{display:none;grid-template-columns:1fr 1fr}
+  .fbar-more.open{display:grid}
+  .fbar-more .sens,.fbar-more .amt{grid-column:1/-1}
+  .amt input{flex:1;min-width:0}
+}
+.fbar .seg span{white-space:nowrap}
+@media (min-width:621px){
+  .fbar{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:14px}
+  .fbar-top{justify-content:flex-start}
+  .fbar-more,.fchips{grid-column:1/-1}
+  .fbar-more{grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto}
+  .amt input{width:80px}
+}
+
+/* ---------- courbe du solde ---------- */
+.balchart{margin:0;padding:12px 14px 10px;display:flex;flex-direction:column;gap:6px}
+.balchart figcaption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:600;font-size:.92rem}
+.balchart figcaption .money{font-weight:700}
+.balplot{position:relative;height:130px;touch-action:pan-y;cursor:crosshair}
+.balplot svg{width:100%;height:100%;display:block;overflow:visible}
+.balplot .ln{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.balplot .area{fill:var(--accent);opacity:.08}
+.balplot .zero{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 4;opacity:.6;vector-effect:non-scaling-stroke}
+.balplot .cross{stroke:var(--muted);stroke-width:1}
+.balplot .dot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface);pointer-events:none}
+.balplot .lowlab{position:absolute;transform:translate(-50%,6px);font-size:.75rem;color:var(--muted);white-space:nowrap;pointer-events:none}
+.balaxis{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted)}

@@ -13,6 +13,7 @@ export const CATS = [
   { id: "enfants", name: "Enfants", type: "dep" },
   { id: "sorties", name: "Restos & sorties", type: "dep" },
   { id: "shopping", name: "Achats & maison", type: "dep" },
+  { id: "cadeaux", name: "Cadeaux", type: "dep" },
   { id: "musique", name: "Musique & beatmaking", type: "dep" },
   { id: "impots", name: "Impôts", type: "dep" },
   { id: "banque", name: "Frais bancaires", type: "dep" },

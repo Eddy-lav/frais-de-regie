@@ -40,18 +40,39 @@
 
   <!-- OPÉRATIONS -->
   <section id="tab-ops" class="tab" hidden>
-    <div class="row between">
-      <div class="monthnav">
-        <button class="btn icon" id="mPrev" type="button" aria-label="Mois précédent">‹</button>
-        <h2 id="mLabel"></h2>
-        <button class="btn icon" id="mNext" type="button" aria-label="Mois suivant">›</button>
+    <div class="fbar card">
+      <div class="fbar-top">
+        <div class="seg period" role="radiogroup" aria-label="Période">
+          <label><input type="radio" name="per" value="month" checked><span>Mois</span></label>
+          <label><input type="radio" name="per" value="all"><span>Tout</span></label>
+          <label><input type="radio" name="per" value="range"><span>Dates</span></label>
+        </div>
+        <div class="monthnav" id="monthNav">
+          <button class="btn icon" id="mPrev" type="button" aria-label="Mois précédent">‹</button>
+          <h2 id="mLabel"></h2>
+          <button class="btn icon" id="mNext" type="button" aria-label="Mois suivant">›</button>
+        </div>
+        <div class="range" id="rangeBox" hidden>
+          <input type="date" id="fFrom" aria-label="Du"><span aria-hidden="true">au</span><input type="date" id="fTo" aria-label="Au">
+        </div>
       </div>
+      <div class="fbar-search">
+        <input type="search" id="fSearch" placeholder="Chercher un libellé" aria-label="Chercher">
+        <button class="btn" id="fToggle" type="button" aria-expanded="false" aria-controls="fMore">Filtres<b id="fCount" hidden></b></button>
+      </div>
+      <div class="fbar-more" id="fMore">
+        <div class="seg sens" role="radiogroup" aria-label="Sens">
+          <label><input type="radio" name="sens" value="" checked><span>Les deux</span></label>
+          <label><input type="radio" name="sens" value="out"><span>Débit</span></label>
+          <label><input type="radio" name="sens" value="in"><span>Crédit</span></label>
+        </div>
+        <select id="fAcc" aria-label="Compte"></select>
+        <select id="fCat" aria-label="Catégorie"></select>
+        <div class="amt"><input id="fMin" inputmode="decimal" placeholder="Min €" aria-label="Montant minimum"><span aria-hidden="true">à</span><input id="fMax" inputmode="decimal" placeholder="Max €" aria-label="Montant maximum"></div>
+      </div>
+      <div class="fchips" id="fChips" hidden></div>
     </div>
-    <div class="filters">
-      <select id="fAcc" aria-label="Compte"></select>
-      <select id="fCat" aria-label="Catégorie"></select>
-      <input type="search" id="fSearch" placeholder="Chercher un libellé" aria-label="Chercher">
-    </div>
+    <figure class="card balchart" id="balChart" hidden></figure>
     <p class="totals" id="opsTotals"></p>
     <div id="opsList" class="ops"></div>
   </section>
