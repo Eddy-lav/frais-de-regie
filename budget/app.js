@@ -1,5 +1,6 @@
 import * as S from "./store.js";
 import * as L from "./logic.js";
+import * as B from "./bank.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -123,6 +124,8 @@ function renderMois() {
   const el = $("tab-mois");
   const hasTx = s.main && d.txs.some(t => t.accountId === s.main.id);
   const banner = `${S.isConnected() ? "" : `<p class="note">Tes données ne sont que sur cet appareil. <button class="linkbtn" type="button" data-go="comptes">Connecte Dropbox</button> pour retrouver celles de ton téléphone ou de ton ordi.</p>`}`;
+  const bk = S.settings().bank, bkLeft = bk?.session?.validUntil ? Math.floor((Date.parse(bk.session.validUntil) - Date.now()) / 864e5) : null;
+  const bankNote = bk?.session && (bkLeft == null || bkLeft <= 14) ? `<p class="note">${bkLeft == null || bkLeft < 0 ? "L'accès à ta banque a expiré" : `L'accès à ta banque expire dans ${bkLeft} jour${bkLeft > 1 ? "s" : ""}`}. <button class="linkbtn" type="button" data-go="comptes">Le renouveler</button> pour garder la synchro.</p>` : "";
   const setupCard = `<div class="card stack">
       <h2>Combien il te reste ce mois-ci</h2>
       <p class="muted">Pour le calculer, il me faut ce qui est sur ton compte perso et ce qui va encore en partir avant la fin du mois.</p>
@@ -206,7 +209,7 @@ function renderMois() {
     ${stale ? `<p class="note">Dernière opération importée le ${esc(dShort(lastTx))}. <button class="linkbtn" type="button" data-go="import">Importer le relevé</button> pour un chiffre à jour.</p>` : ""}
   </section>`;
   el.innerHTML = `
-  ${banner}
+  ${banner}${bankNote}
   ${heroHtml}
 
   <section class="card stack">
@@ -605,6 +608,7 @@ function renderComptes() {
   }).join("")}</div>` : `<p class="empty">Pas encore de charge fixe.</p>`;
   for (const b of $("chargeList").querySelectorAll("[data-ch]")) b.onclick = () => editCharge(S.list("charges").find(c => c.id === b.dataset.ch));
   renderSuggest($("chargeSuggest"));
+  renderBank();
   const st = S.settings();
   if (document.activeElement !== $("sCushion")) $("sCushion").value = String(st.cushion).replace(".", ",");
   if (document.activeElement !== $("sBig")) $("sBig").value = String(st.bigSpend).replace(".", ",");
@@ -737,6 +741,134 @@ function queueRender() { cancelAnimationFrame(raf); raf = requestAnimationFrame(
 S.onChange(queueRender);
 dlg.addEventListener("close", () => render());
 
+/* ---------- synchro avec la banque (Enable Banking) ---------- */
+const bankCfg = () => S.settings().bank || {};
+const saveBank = patch => S.saveSettings({ bank: { ...bankCfg(), ...patch } });
+const daysLeft = iso => iso ? Math.floor((Date.parse(iso) - Date.now()) / 864e5) : null;
+const BANK_ERR = {
+  offline: "Le serveur ne répond pas. Vérifie l'adresse et ta connexion.",
+  code: "Le code secret ne correspond pas à celui du serveur.",
+  config: "Le serveur n'a pas encore sa clé : ajoute EB_APP_ID et EB_PRIVATE_KEY dans Cloudflare.",
+  key: "La clé privée collée dans Cloudflare n'est pas lisible. Recolle tout le fichier .pem.",
+  expired: "L'accès à la banque a expiré. Reconnecte ta banque.",
+  http: "La banque ou Enable Banking a refusé la demande.",
+};
+let bankMsg = "", bankBusy = false, bankBanks = null, bankDraft = {};
+function renderBank() {
+  const c = bankCfg(), el = $("bankBody");
+  const ses = c.session, left = daysLeft(ses?.validUntil), ok = ses && left != null && left >= 0;
+  $("btnBankSync").hidden = !ok || !Object.values(c.map || {}).some(Boolean);
+  $("btnBankSync").disabled = bankBusy;
+  $("btnBankSync").textContent = bankBusy ? "Synchronisation…" : "Synchroniser";
+  const msg = bankMsg ? `<p class="status${/^!/.test(bankMsg) ? " err" : ""}">${esc(bankMsg.replace(/^!/, ""))}</p>` : "";
+  if (!c.url || !c.code) {
+    el.innerHTML = `<p class="muted">Tes opérations arrivent toutes seules, sans importer de relevé. Il faut d'abord installer le petit serveur (voir le guide), puis coller ici son adresse et ton code secret.</p>
+      <div class="grid2"><div class="field"><label for="bkUrl">Adresse du serveur</label><input id="bkUrl" type="url" placeholder="https://regie-banque.….workers.dev" value="${esc(bankDraft.url ?? c.url ?? "")}"></div>
+      <div class="field"><label for="bkCode">Code secret</label><input id="bkCode" type="password" autocomplete="off" value="${esc(bankDraft.code ?? c.code ?? "")}"></div></div>
+      <div class="row"><button class="btn primary" id="bkSave" type="button">Enregistrer et tester</button></div>${msg}`;
+    $("bkSave").onclick = async () => {
+      const cfg = { url: $("bkUrl").value.trim(), code: $("bkCode").value.trim() };
+      bankDraft = { ...cfg };
+      if (!/^https:\/\//.test(cfg.url) || !cfg.code) { bankMsg = "!Il faut l'adresse (https://…) et le code."; return renderBank(); }
+      try { await B.api(cfg, "GET", "/ping"); saveBank(cfg); bankDraft = {}; bankMsg = "Serveur trouvé. Tu peux connecter ta banque."; }
+      catch (e) { bankMsg = "!" + (BANK_ERR[e.code] || BANK_ERR.http); }
+      renderBank();
+    };
+    return;
+  }
+  if (!ok) {
+    const opts = bankBanks ? bankBanks.map(n => `<option${n === c.bankName ? " selected" : ""}>${esc(n)}</option>`).join("") : "";
+    el.innerHTML = `<p class="muted">${ses ? "L'accès à ta banque a expiré. Reconnecte-la pour reprendre la synchro." : "Serveur prêt. Choisis ta Banque Populaire, puis valide dans l'appli de la banque."}</p>
+      ${bankBanks ? (bankBanks.length ? `<div class="field"><label for="bkBank">Ta banque</label><select id="bkBank">${opts}</select></div>
+        <div class="row"><button class="btn primary" id="bkGo" type="button">Connecter ma banque</button></div>`
+        : `<p class="note">Enable Banking ne propose pas la Banque Populaire pour l'instant. Garde l'import des relevés.</p>`)
+      : `<div class="row"><button class="btn primary" id="bkList" type="button">Choisir ma banque</button></div>`}
+      ${msg}<button class="linkbtn" type="button" id="bkReset">Changer l'adresse ou le code du serveur</button>`;
+    $("bkReset").onclick = () => { saveBank({ url: "", code: "" }); bankMsg = ""; renderBank(); };
+    $("bkList")?.addEventListener("click", async () => {
+      try { bankBanks = await B.listBanks(c); bankMsg = ""; } catch (e) { bankMsg = "!" + (BANK_ERR[e.code] || BANK_ERR.http); }
+      renderBank();
+    });
+    $("bkGo")?.addEventListener("click", async () => {
+      const name = $("bkBank").value;
+      try {
+        saveBank({ bankName: name });
+        location.href = await B.startAuth(c, name, location.origin + location.pathname);
+      } catch (e) { bankMsg = "!" + (BANK_ERR[e.code] || BANK_ERR.http); renderBank(); }
+    });
+    return;
+  }
+  const accs = S.list("accounts").filter(a => a.kind !== "credit");
+  const map = c.map || {};
+  el.innerHTML = `<p class="muted">Reliée à ${esc(ses.bank || c.bankName || "ta banque")} jusqu'au ${esc(dShort(ses.validUntil.slice(0, 10)))}.${c.lastSync ? ` Dernière synchro : ${esc(new Date(c.lastSync).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }))}.` : ""}</p>
+    ${left <= 14 ? `<p class="note">L'accès expire dans ${left} jour${left > 1 ? "s" : ""}. <button class="linkbtn" type="button" id="bkRenew">Le renouveler</button></p>` : ""}
+    <div class="lines">${ses.accounts.map(a => `<div class="line"><span>${esc(a.name || a.product || "Compte")}</span><span class="sub">${esc(a.iban ? "…" + a.iban.slice(-4) : "")}</span>
+      <div class="acts"><select data-bk="${esc(a.uid)}" aria-label="Compte Régie pour ${esc(a.name)}"><option value="">Ne pas synchroniser</option>${accs.map(x => `<option value="${x.id}"${map[a.uid] === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div></div>`).join("")}</div>
+    ${msg}<button class="linkbtn" type="button" id="bkOff">Déconnecter la banque</button>`;
+  for (const sel of el.querySelectorAll("[data-bk]")) sel.onchange = () => saveBank({ map: { ...bankCfg().map, [sel.dataset.bk]: sel.value } });
+  $("bkRenew")?.addEventListener("click", () => { saveBank({ session: { ...ses, validUntil: "" } }); renderBank(); });
+  $("bkOff").onclick = () => {
+    const b = $("bkOff");
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Appuie encore pour déconnecter"; return; }
+    saveBank({ session: null, map: {}, lastSync: "", from: {} }); bankMsg = ""; renderBank();
+  };
+}
+$("btnBankSync").onclick = () => bankSync(true);
+
+async function bankSync(manual) {
+  const c = bankCfg(), ses = c.session;
+  if (bankBusy || !c.url || !ses || !(daysLeft(ses.validUntil) >= 0)) return;
+  const pairs = Object.entries(c.map || {}).filter(([uid, acc]) => acc && S.list("accounts").some(a => a.id === acc) && ses.accounts.some(a => a.uid === uid));
+  if (!pairs.length) return;
+  bankBusy = true; bankMsg = ""; if (tab === "comptes") renderBank();
+  let added = 0;
+  const from = { ...(c.from || {}) };
+  try {
+    for (const [uid, accId] of pairs) {
+      const start = from[uid] ? new Date(Date.parse(from[uid]) - 7 * 864e5).toISOString().slice(0, 10) : new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+      const raw = await B.fetchTxs(c, uid, start);
+      const parsed = B.dropKnown(raw.map(B.toParsed).filter(Boolean), accId, S.list("txs"));
+      const plan = L.planImport(parsed, accId, S.list("txs"), S.list("rules"));
+      const now = new Date().toISOString();
+      if (plan.replaced.length) S.remove("txs", plan.replaced);
+      if (plan.add.length) S.save("txs", plan.add.map(t => ({ ...t, createdAt: now })));
+      added += plan.add.length;
+      const bal = await B.fetchBalance(c, uid).catch(() => null);
+      if (bal && !isNaN(bal.amount)) {
+        const acc = S.list("accounts").find(a => a.id === accId);
+        S.save("accounts", { ...acc, ref: { amount: bal.amount, date: bal.date || L.todayStr(), at: now } });
+      }
+      from[uid] = L.todayStr();
+    }
+    fixCats();
+    saveBank({ lastSync: new Date().toISOString(), from });
+    bankMsg = added ? `${added} nouvelle${added > 1 ? "s" : ""} opération${added > 1 ? "s" : ""}.` : "Tout est à jour.";
+    if (manual || added) toast(bankMsg);
+  } catch (e) {
+    if (e.code === "expired") saveBank({ session: { ...ses, validUntil: "" } });
+    bankMsg = "!" + (BANK_ERR[e.code] || BANK_ERR.http);
+    if (manual) toast(bankMsg.slice(1));
+  }
+  bankBusy = false; render();
+}
+
+// retour de la page de la banque : ?code=…&state=regie-banque
+async function bankReturn() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("state") !== B.STATE) return false;
+  history.replaceState(null, "", location.pathname + "#comptes");
+  const c = bankCfg();
+  if (q.get("error") || !q.get("code")) { bankMsg = "!La connexion à la banque a été annulée."; return true; }
+  try {
+    const ses = await B.finishAuth(c, q.get("code"));
+    const accs = S.list("accounts");
+    const map = Object.fromEntries(ses.accounts.map(a => [a.uid, B.guessAccount(a, accs)]));
+    saveBank({ session: ses, map: { ...map, ...(c.map || {}) }, from: c.from || {} });
+    bankMsg = "Banque reliée. Vérifie à quel compte correspond chacun, puis synchronise.";
+  } catch (e) { bankMsg = "!" + (BANK_ERR[e.code] || BANK_ERR.http); }
+  return true;
+}
+
 /* ---------- démarrage ---------- */
 function fixCats() {
   const upd = L.fixCats(S.list("txs"), S.list("accounts"));
@@ -746,8 +878,12 @@ async function boot() {
   if (S.isConnected()) await S.sync();
   if (S.isEmpty()) S.seed("accounts", L.defaultAccounts());
   fixCats();
-  const h = location.hash.slice(1);
+  const fromBank = await bankReturn();
+  const h = fromBank ? "comptes" : location.hash.slice(1);
   if (["ops", "frais", "comptes", "import"].includes(h)) show(h); else render();
+  // synchro automatique à l'ouverture, au plus toutes les 4 heures
+  const lb = bankCfg().lastSync;
+  if (!lb || Date.now() - Date.parse(lb) > 4 * 3600e3) bankSync(false);
 }
 boot();
 
