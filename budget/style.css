@@ -249,3 +249,5 @@ div.pro h3{font-size:.95rem}
 body.on-frais .wrap{padding-bottom:0}
 div.pro p{margin:0;font-size:.92rem}
 .match>span:nth-child(2){display:flex;flex-direction:column;min-width:0}
+#mAll[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.mhead{margin-top:8px}

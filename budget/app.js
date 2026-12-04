@@ -15,8 +15,8 @@ const num = v => L.parseNumber(v);
 const KIND = { courant: "Compte courant", epargne: "Épargne", credit: "Crédit" };
 
 // Pastille de catégorie : une icône sur une teinte propre à la catégorie.
-const ICON = { courses: "🛒", logement: "🏠", joint: "🏡", factures: "💡", transport: "🚗", sante: "💊", enfants: "🧸", sorties: "🍽️", shopping: "🛍️", musique: "🎧", impots: "🏛️", banque: "🏦", especes: "💶", autre: "🧩", cachets: "🎚️", are: "📄", ventes: "💿", rembours: "↩️", rev_autre: "➕", epargne: "🐷", interne: "🔁" };
-const HUE = { courses: 140, logement: 28, joint: 18, factures: 48, transport: 205, sante: 350, enfants: 300, sorties: 12, shopping: 265, musique: 280, impots: 225, banque: 215, especes: 95, autre: 210, cachets: 150, are: 220, ventes: 290, rembours: 170, rev_autre: 160, epargne: 330, interne: 210 };
+const ICON = { courses: "🛒", logement: "🏠", joint: "🏡", factures: "💡", transport: "🚗", sante: "💊", enfants: "🧸", sorties: "🍽️", shopping: "🛍️", cadeaux: "🎁", musique: "🎧", impots: "🏛️", banque: "🏦", especes: "💶", autre: "🧩", cachets: "🎚️", are: "📄", ventes: "💿", rembours: "↩️", rev_autre: "➕", epargne: "🐷", interne: "🔁" };
+const HUE = { courses: 140, logement: 28, joint: 18, factures: 48, transport: 205, sante: 350, enfants: 300, sorties: 12, shopping: 265, cadeaux: 320, musique: 280, impots: 225, banque: 215, especes: 95, autre: 210, cachets: 150, are: 220, ventes: 290, rembours: 170, rev_autre: 160, epargne: 330, interne: 210 };
 const ico = cat => `<span class="ico" style="--h:${HUE[cat] ?? 210}" aria-hidden="true">${ICON[cat] || "•"}</span>`;
 const catName = cat => L.CAT[cat]?.name || "";
 const txSub = t => { const ty = L.catType(t.cat), n = ty === "int" || ty === "epa" ? L.transferNote(t) : ""; return catName(t.cat) + (n ? ` (${n})` : ""); };
@@ -248,10 +248,10 @@ function renderMois() {
   </section>`;
   $("btnSetBal")?.addEventListener("click", () => editAccount(s.main));
   $("catsMore")?.addEventListener("click", () => { catsOpen = !catsOpen; renderMois(); });
-  $("goOps").onclick = () => { opsMonth = s.month; opsFilter.cat = ""; opsFilter.q = ""; $("fSearch").value = ""; show("ops"); };
+  $("goOps").onclick = () => { opsMonth = s.month; opsFilter.all = false; opsFilter.cat = ""; opsFilter.q = ""; $("fSearch").value = ""; show("ops"); };
   // une catégorie -> ses opérations du mois ; une grosse dépense -> sa fiche
   for (const b of el.querySelectorAll("[data-cat]")) b.onclick = () => {
-    opsMonth = s.month; opsFilter.cat = b.dataset.cat; opsFilter.acc = s.main.id; opsFilter.q = ""; $("fSearch").value = ""; show("ops");
+    opsMonth = s.month; opsFilter.all = false; opsFilter.cat = b.dataset.cat; opsFilter.acc = s.main.id; opsFilter.q = ""; $("fSearch").value = ""; show("ops");
   };
   for (const b of el.querySelectorAll("[data-tx]")) b.onclick = () => editTx(S.list("txs").find(t => t.id === b.dataset.tx));
   for (const b of el.querySelectorAll("[data-reimb]")) b.onclick = () => {
@@ -272,7 +272,8 @@ function renderMois() {
 }
 
 /* ---------- Opérations ---------- */
-const opsFilter = { acc: "", cat: "", q: "" };
+const opsFilter = { acc: "", cat: "", q: "", all: false };
+$("mAll").onclick = () => { opsFilter.all = !opsFilter.all; renderOps(); scrollTo({ top: 0 }); };
 $("mPrev").onclick = () => { opsMonth = L.prevMonths(opsMonth, 1)[0]; renderOps(); };
 $("mNext").onclick = () => { const [y, m] = opsMonth.split("-").map(Number); opsMonth = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; renderOps(); };
 $("fAcc").onchange = e => { opsFilter.acc = e.target.value; renderOps(); };
@@ -285,20 +286,24 @@ function renderOps() {
   $("fAcc").innerHTML = accs.map(a => `<option value="${a.id}"${a.id === opsFilter.acc ? " selected" : ""}>${esc(a.name)}</option>`).join("");
   $("fCat").innerHTML = `<option value="">Toutes les catégories</option>` + catOptions(opsFilter.cat);
   $("fCat").value = opsFilter.cat;
-  $("mLabel").textContent = mLong(opsMonth);
+  $("mLabel").textContent = opsFilter.all ? "Toutes les dates" : mLong(opsMonth);
+  $("mLabel").style.textTransform = opsFilter.all ? "none" : "";
+  $("mAll").setAttribute("aria-pressed", String(opsFilter.all));
+  $("mPrev").hidden = $("mNext").hidden = opsFilter.all;
   const q = L.normLabel(opsFilter.q).trim();
-  const txs = S.list("txs").filter(t => t.accountId === opsFilter.acc && L.ym(t.date) === opsMonth && (!opsFilter.cat || t.cat === opsFilter.cat)
+  const txs = S.list("txs").filter(t => t.accountId === opsFilter.acc && (opsFilter.all || L.ym(t.date) === opsMonth) && (!opsFilter.cat || t.cat === opsFilter.cat)
     && (!q || L.normLabel(t.label + " " + (t.detail || "") + " " + (t.note || "")).includes(q))).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || "").localeCompare(a.createdAt || ""));
   const dep = -txs.filter(t => L.catType(t.cat) === "dep").reduce((s, t) => s + t.amount, 0);
   const rev = txs.filter(t => L.catType(t.cat) === "rev").reduce((s, t) => s + t.amount, 0);
   const isSav = S.list("accounts").find(a => a.id === opsFilter.acc)?.kind === "epargne";
   const inn = txs.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0), out = -txs.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0);
   $("opsTotals").textContent = !txs.length ? "" : `${txs.length} opération${txs.length > 1 ? "s" : ""}. ` + (isSav ? `Versé ${eur(inn)}, retiré ${eur(out)}.` : `Dépensé ${eur(dep)}, rentré ${eur(rev)}.`);
-  if (!txs.length) { $("opsList").innerHTML = `<p class="empty">Aucune opération ce mois-ci${opsFilter.cat || q ? " avec ces filtres" : ""}.</p>`; return; }
+  if (!txs.length) { $("opsList").innerHTML = `<p class="empty">Aucune opération${opsFilter.all ? "" : " ce mois-ci"}${opsFilter.cat || q ? " avec ces filtres" : ""}.</p>`; return; }
   const linkedIds = new Set(fraisData().exp.filter(x => x.txId).map(x => x.txId));
   const days = new Map();
   for (const t of txs) days.set(t.date, (days.get(t.date) || []).concat(t));
-  $("opsList").innerHTML = [...days].map(([d, ts]) => `<div class="day"><h3>${esc(dLong(d))}</h3><div class="card">${ts.map(t => {
+  let lastM = "";
+  $("opsList").innerHTML = [...days].map(([d, ts]) => `${opsFilter.all && L.ym(d) !== lastM ? `<h2 class="mhead">${esc(mLong(lastM = L.ym(d)).replace(/^./, c => c.toUpperCase()))}</h2>` : ""}<div class="day"><h3>${esc(dLong(d))}</h3><div class="card">${ts.map(t => {
     const ty = L.catType(t.cat);
     return `<button type="button" class="op${ty === "int" || ty === "epa" ? " ignored" : ""}" data-id="${t.id}">
       ${ico(t.cat)}<span class="lab">${esc(L.displayName(t))}${t.manual ? `<span class="tag">à la main</span>` : ""}${linkedIds.has(t.id) ? `<span class="tag pro">Frais pro</span>` : ""}</span>
