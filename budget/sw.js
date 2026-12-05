@@ -1,5 +1,5 @@
 // Hors ligne + mises à jour de l'appli budget (réseau d'abord, sinon la copie en cache).
-const CACHE = "budget-v6";
+const CACHE = "budget-v7";
 const SHELL = ["./", "index.html", "style.css", "app.js", "store.js", "logic.js", "bank.js", "../config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
 const CDN = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
 
