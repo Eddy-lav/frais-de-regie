@@ -1,6 +1,6 @@
 // Hors ligne + mises à jour de l'appli budget (réseau d'abord, sinon la copie en cache).
-const CACHE = "budget-v8";
-const SHELL = ["./", "index.html", "style.css", "app.js", "store.js", "logic.js", "bank.js", "../config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
+const CACHE = "budget-v9";
+const SHELL = ["./", "index.html", "style.css", "app.js", "store.js", "logic.js", "bank.js", "forecast.js", "../config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
 const CDN = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
 
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); });

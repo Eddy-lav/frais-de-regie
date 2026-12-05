@@ -306,3 +306,41 @@ div.pro p{margin:0;font-size:.92rem}
 .balaxis{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted)}
 #bankCard select{min-height:38px;padding:6px 10px;max-width:220px}
 #bankCard .bkname{display:block;font-size:.8rem;color:var(--muted);font-weight:400}
+
+/* alertes */
+.note.alert{display:flex;flex-direction:column;gap:4px;color:var(--ink);border:1px solid transparent}
+.note.alert.hot{background:color-mix(in srgb,var(--hot) 11%,var(--surface));border-color:color-mix(in srgb,var(--hot) 35%,transparent)}
+.note.alert.mid{background:color-mix(in srgb,var(--mid) 13%,var(--surface));border-color:color-mix(in srgb,var(--mid) 40%,transparent)}
+.note.alert .row{gap:14px}
+/* prévision */
+.fcfig{position:relative;height:190px}
+.fcfig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fcfig text{font:12px var(--f);fill:var(--muted);paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.money.pos{color:var(--go)}
+/* plafonds */
+.bar b.go{background:var(--go)}.bar b.mid{background:var(--mid)}.bar b.hot{background:var(--hot)}
+.bar.thick{height:10px;border-radius:5px}.bar.thick b{border-radius:5px}
+.caps{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:480px){.caps{grid-template-columns:1fr}}
+/* objectif */
+.goalnum{margin:0;font-size:.95rem}.goalnum b{font-size:1.6rem;font-weight:800;font-stretch:112%;margin-right:4px}
+/* compte joint */
+.who{border-radius:10px;padding:10px 12px;background:var(--accent-soft);display:flex;flex-direction:column}
+.who b{font-size:1.25rem;font-weight:800}
+.monthnav b{font-weight:600}
+.monthnav .btn{min-height:36px;padding:4px 12px}
+/* justificatif */
+.docbox{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.docrow{display:flex;gap:10px;align-items:center;font-size:.92rem;overflow-wrap:anywhere}
+.docico{flex:none;width:40px;height:48px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:.7rem;font-weight:800;display:grid;place-items:center}
+.filebtn{cursor:pointer;align-self:flex-start}
+/* code */
+body.locked .wrap{visibility:hidden}
+.lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;padding:24px}
+.lockbox{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(300px,100%);text-align:center}
+.lock .pin{display:flex;gap:14px}
+.lock .pin span{width:15px;height:15px;border-radius:50%;border:2px solid var(--accent)}
+.lock .pin span.f{background:var(--accent)}
+.lock .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%}
+.lock .keys button{font:inherit;font-size:1.3rem;font-weight:700;min-height:58px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.lock .status{min-height:1.4em;margin:0;color:var(--hot);font-size:.9rem}

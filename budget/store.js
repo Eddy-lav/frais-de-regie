@@ -200,3 +200,20 @@ async function doSync() {
 addEventListener("online", () => scheduleSync(200));
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") scheduleSync(200); });
 addEventListener("storage", e => { if (e.key === AUTH) scheduleSync(200); });
+
+/* ---------- justificatifs joints aux opérations ---------- */
+// Rangés dans Dropbox : /budget/justificatifs/AAAA/<id>-<nom>
+export async function uploadDoc(txId, date, file) {
+  const clean = (file.name || "justificatif").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "-").slice(-80);
+  const path = `/budget/justificatifs/${(date || "").slice(0, 4) || "sans-date"}/${txId}-${clean}`;
+  const r = await dbx("content", "files/upload", { path, mode: { ".tag": "overwrite" }, autorename: false, mute: true }, file);
+  const j = await r.json();
+  return { path: j.path_display || path, name: file.name || clean, size: file.size || 0, type: file.type || "" };
+}
+export async function docLink(path) {
+  const r = await dbx("rpc", "files/get_temporary_link", { path });
+  return (await r.json()).link;
+}
+export async function deleteDoc(path) {
+  try { await dbx("rpc", "files/delete_v2", { path }); } catch (e) { if (!(e.code === "conflict" && /not_found/.test(e.summary))) throw e; }
+}

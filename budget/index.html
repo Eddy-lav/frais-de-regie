@@ -109,6 +109,8 @@
       <div class="row between"><h2>Synchro avec la banque</h2><button class="btn primary" id="btnBankSync" type="button" hidden>Synchroniser</button></div>
       <div id="bankBody" class="stack"></div>
     </div>
+    <div class="card stack" id="jointCard" hidden></div>
+    <div class="card stack" id="alertCard"><h2>Alertes</h2><div id="alertBody" class="stack tight"></div></div>
     <div class="card stack">
       <div class="row between"><h2>Charges fixes</h2><button class="btn" id="btnAddCharge" type="button">Ajouter</button></div>
       <p class="muted">Ce qui part tous les mois (prêt, part du compte joint, téléphone…). Tant qu'une charge n'est pas passée sur le compte, elle est retirée de ce qu'il te reste.</p>
@@ -120,6 +122,10 @@
       <div class="grid2">
         <div class="field"><label for="sCushion">Coussin à garder sur le compte (€)</label><input id="sCushion" type="text" inputmode="decimal"></div>
         <div class="field"><label for="sBig">Me signaler une dépense à partir de (€)</label><input id="sBig" type="text" inputmode="decimal"></div>
+      </div>
+      <div class="block stack">
+        <h3>Code à l'ouverture</h3>
+        <div id="pinBody" class="stack tight"></div>
       </div>
       <div class="block stack">
         <h3>Synchronisation Dropbox</h3>
@@ -141,6 +147,7 @@
   </section>
 </div>
 
+<div id="lock" class="lock" hidden></div>
 <dialog id="dlg"><form method="dialog" id="dlgForm" class="stack"></form></dialog>
 </body>
 </html>
