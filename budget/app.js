@@ -881,6 +881,18 @@ async function bankReturn() {
 }
 
 /* ---------- démarrage ---------- */
+// correctif ponctuel (05/12/2026) : la 1re synchro bancaire a rangé des opérations du compte joint dans le compte perso
+function fixBank1205() {
+  if (S.settings().fixBank1205) return;
+  const DUP = new Set(["mxai1loqchqldr", "mxai1loqmxwrs4", "mxai1loq3mk4lu", "mxai1loqx7d6ng", "mxai1loqv92vqp", "mxai1loq6x63ue", "mxai1loqy022n8", "mxai1loqmvsu0v", "mxai1loqnueraf", "mxai1loqa2kroh", "mxai1loq051uym", "mxai1loqa017lx", "mxai1loqnspsmb", "mxai1loq2q8ifz", "mxai1loqitensp", "mxai1loq8kjq1t", "mxai1loqnlvnoe", "mxai1loqct4xew", "mxai1loq28m7a0", "mxai1loqx5xl2h", "mxai1loq1fzsnw", "mxai1loqxq4lr6", "mxai1loqpi1eov", "mxai1loqxmqvrh", "mxai1loq4gedbl", "mxai1loqaaw97o", "mxai1loqcjiipv", "mxai1loq4qfnm8", "mxai1loqfa6whw", "mxai1loqyv80cm", "mxai1loq5fys9l", "mxai1loqz1ylci", "mxai1loqqm06j0"]), MOVE = new Set(["mxai1i2eyb60pv", "mxai1i2eh51s7u", "mxai1loq38dgmh"]);
+  const txs = S.list("txs");
+  const del = txs.filter(t => DUP.has(t.id) && t.accountId === "acc-perso");
+  const mov = txs.filter(t => MOVE.has(t.id) && t.accountId === "acc-perso");
+  if (del.length) S.remove("txs", del);
+  if (mov.length) S.save("txs", mov.map(t => ({ ...t, accountId: "acc-joint", key: t.key.replace(/^acc-perso\|/, "acc-joint|") })));
+  if (del.length || mov.length) S.saveSettings({ fixBank1205: true });
+}
+
 function fixCats() {
   const upd = L.fixCats(S.list("txs"), S.list("accounts"));
   if (upd.length) S.save("txs", upd);
@@ -889,6 +901,7 @@ async function boot() {
   if (S.isConnected()) await S.sync();
   if (S.isEmpty()) S.seed("accounts", L.defaultAccounts());
   fixCats();
+  fixBank1205();
   const fromBank = await bankReturn();
   const h = fromBank ? "comptes" : location.hash.slice(1);
   if (["ops", "frais", "comptes", "import"].includes(h)) show(h); else render();
