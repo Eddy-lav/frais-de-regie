@@ -1,6 +1,7 @@
 import * as S from "./store.js";
 import * as L from "./logic.js";
 import * as B from "./bank.js";
+import * as F from "./forecast.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -155,8 +156,19 @@ function renderMois() {
   const stale = lastTx && (Date.parse(s.today) - Date.parse(lastTx)) / 864e5 > 6;
 
   const shownCats = s.cats.filter(c => c.now > 0 || c.avg);
+  const caps = d.settings.caps || {};
+  const capsOver = s.cats.filter(c => caps[c.cat] > 0 && c.now > caps[c.cat]).map(c => ({ ...c, cap: caps[c.cat], name: catName(c.cat) }));
   const catLines = shownCats.slice(0, catsOpen ? 12 : 5).map(c => {
     const max = Math.max(...s.cats.map(x => Math.max(x.now, x.avg || 0)), 1);
+    const cap = caps[c.cat] > 0 ? caps[c.cat] : 0;
+    if (cap) {
+      const r = c.now / cap, lvl = r > 1 ? "hot" : r >= .8 ? "mid" : "go";
+      return `<button type="button" class="line tap withico capped" data-cat="${c.cat}" aria-label="Voir les opérations ${esc(catName(c.cat))}">
+      ${ico(c.cat)}<span>${esc(catName(c.cat) || c.cat)}</span><span class="money">${eur0(c.now)} / ${eur0(cap)}</span>
+      <div class="bar"><b class="${lvl}" style="width:${Math.min(100, r * 100)}%"></b></div>
+      <span class="sub">${r > 1 ? `Plafond dépassé de ${eur0(c.now - cap)}` : `Il reste ${eur0(cap - c.now)} pour le mois`}${c.avg ? `. D'habitude ${eur0(c.avg)}` : ""}</span>
+    </button>`;
+    }
     return `<button type="button" class="line tap withico${c.high ? " warn" : ""}" data-cat="${c.cat}" aria-label="Voir les opérations ${esc(catName(c.cat))}">
       ${ico(c.cat)}<span>${esc(catName(c.cat) || c.cat)}</span><span class="money">${eur0(c.now)}</span>
       <div class="bar"><b style="width:${c.now / max * 100}%"></b>${c.avg ? `<s style="left:${c.avg / max * 100}%"></s>` : ""}</div>
@@ -190,6 +202,51 @@ function renderMois() {
         <span class="sub">${[o.sent ? `${o.sent} envoyé${o.sent > 1 ? "s" : ""}` : "", o.n - o.sent ? `${o.n - o.sent} à envoyer` : ""].filter(Boolean).join(", ")}</span></button>`).join("")}</div></section>` : "");
   const savMissing = sav.filter(a => L.balanceOf(a, d.txs) == null);
 
+  // prévision, alertes, dernières opérations, objectif d'épargne
+  const fc = s.balance == null ? null : F.forecast(d, { owed });
+  const lowTh = F.alertCfg(d.settings).low ?? Number(d.settings.cushion || 0);
+  const al = F.alerts(d, { fc, owedItems: owed, capsOver });
+  const alertsHtml = al.length ? `<section class="stack tight" aria-label="Alertes">${al.map(a => `<div class="note alert ${a.level}"><b>${esc(a.title)}</b><span>${esc(a.text)}</span>
+      <span class="row">${a.tx ? `<button class="linkbtn" type="button" data-tx="${esc(a.tx)}">Voir l'opération</button>` : ""}${a.go ? `<button class="linkbtn" type="button" data-go="${esc(a.go)}">Voir</button>` : ""}${a.cat ? `<button class="linkbtn" type="button" data-cat="${esc(a.cat)}">Voir</button>` : ""}<button class="linkbtn" type="button" data-seen="${esc(a.id)}">J'ai vu</button></span></div>`).join("")}</section>` : "";
+  const fcHtml = !fc ? "" : `<section class="card stack" id="fcCard">
+    <div class="row between"><h2>Prévision du ${esc(fc.main.name.toLowerCase())}</h2><span class="muted">6 semaines</span></div>
+    <div class="fcfig"><svg id="fcSvg" role="img" aria-label="Courbe du solde prévu jusqu'au ${esc(dShort(fc.end))}, point le plus bas ${eur0(fc.min.bal)} le ${esc(dShort(fc.min.date))}"></svg></div>
+    <p class="muted">${fc.min.bal < fc.start ? `Point le plus bas : <b>${eur0(fc.min.bal)}</b> le ${esc(dShort(fc.min.date))}.` : "Pas de creux en vue."} Compte environ ${eur0(fc.daily)} de dépenses courantes par jour (ta moyenne, hors charges fixes). Les cachets n'y sont que si tu les notes.</p>
+    <div class="lines">${fc.events.slice(0, 6).map(e => `<${e.kind === "planned" ? `button type="button" class="line tap" data-plan="${esc(e.id)}"` : `div class="line"`}><span>${esc(dShort(e.date))}</span><span class="money${e.amount > 0 ? " pos" : ""}">${signed(Math.round(e.amount))}</span><span class="sub">${esc(e.label)}${e.sub ? ", " + esc(e.sub) : ""}</span></${e.kind === "planned" ? "button" : "div"}>`).join("")}</div>
+    <div class="row"><button class="btn" type="button" id="fcAdd">Ajouter une rentrée prévue</button></div>
+  </section>`;
+  const lastHtml = d.accounts.filter(a => a.kind === "courant" && d.txs.some(t => t.accountId === a.id)).map(a => {
+    const ts = d.txs.filter(t => t.accountId === a.id).sort((x, y) => y.date.localeCompare(x.date) || (y.createdAt || "").localeCompare(x.createdAt || "")).slice(0, 3);
+    const b = L.balanceOf(a, d.txs);
+    return `<section class="card stack"><div class="row between"><h2>${esc(a.name)}</h2>${b == null ? "" : `<span class="money big2">${eur(b)}</span>`}</div>
+      <div class="lines">${ts.map(t => `<button type="button" class="line tap withico" data-tx="${t.id}">${ico(t.cat)}<span>${esc(L.displayName(t))}</span><span class="money${t.amount > 0 ? " pos" : ""}">${signed(t.amount)}</span><span class="sub">${esc(dShort(t.date))}, ${esc(catName(t.cat) || "")}</span></button>`).join("")}</div>
+      <button class="btn ghost more" type="button" data-allops="${a.id}">Tout voir</button></section>`;
+  }).join("");
+  const goal = d.settings.goal;
+  let goalHtml = "";
+  if (sav.length && !savMissing.length) {
+    if (!goal?.target) goalHtml = `<button class="btn" type="button" id="goalSet">Fixer un objectif d'épargne</button>`;
+    else {
+      const saved = s.savings, target = Number(goal.target), pct = Math.max(0, Math.min(1, saved / target));
+      const [gy, gm] = (goal.month || "").split("-").map(Number), [ny, nm] = s.month.split("-").map(Number);
+      const monthsLeft = gy ? Math.max(1, (gy - ny) * 12 + gm - nm) : null;
+      const need = monthsLeft ? Math.max(0, (target - saved) / monthsLeft) : null;
+      const savIds = new Set(sav.map(a => a.id)), prev3 = L.prevMonths(s.month, 3);
+      const rate = d.txs.filter(t => savIds.has(t.accountId) && prev3.includes(L.ym(t.date))).reduce((a, t) => a + t.amount, 0) / 3;
+      const left = target - saved;
+      let eta = "";
+      if (left <= 0) eta = "Objectif atteint, bravo.";
+      else if (rate > 0) { const n = Math.ceil(left / rate); const dd = new Date(ny, nm - 1 + n, 1); eta = `Au rythme de tes 3 derniers mois (${signed(Math.round(rate))} par mois), tu y arrives en ${dd.toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}.`; }
+      else eta = "Ces 3 derniers mois, tes livrets n'ont pas augmenté.";
+      goalHtml = `<div class="block stack tight goal">
+        <div class="row between"><h3>${esc(goal.name || "Objectif d'épargne")}</h3><button class="linkbtn" type="button" id="goalSet">Modifier</button></div>
+        <p class="goalnum"><b>${eur0(saved)}</b> sur ${eur0(target)}${goal.month ? ` visés pour ${esc(new Date(gy, gm - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}` : ""}</p>
+        <div class="bar thick"><b class="go" style="width:${pct * 100}%"></b></div>
+        ${left > 0 && need != null ? `<p class="muted">À mettre de côté : <b>${eur0(need)} par mois</b> pendant ${monthsLeft} mois.</p>` : ""}
+        <p class="muted">${esc(eta)}</p></div>`;
+    }
+  }
+
   const heroHtml = s.balance == null ? setupCard : `
   <section class="card hero" aria-labelledby="heroLead">
     <p class="lead" id="heroLead">${neg ? "Ce mois-ci, il manque" : "Tu peux encore dépenser"}</p>
@@ -209,15 +266,17 @@ function renderMois() {
     ${stale ? `<p class="note">Dernière opération importée le ${esc(dShort(lastTx))}. <button class="linkbtn" type="button" data-go="import">Importer le relevé</button> pour un chiffre à jour.</p>` : ""}
   </section>`;
   el.innerHTML = `
-  ${banner}${bankNote}
+  ${banner}${bankNote}${alertsHtml}
   ${heroHtml}
+  ${fcHtml}
 
   <section class="card stack">
     <div class="row between"><h2>${esc(mLong(s.month).replace(/^./, c => c.toUpperCase()))}</h2><button class="linkbtn" type="button" id="goOps">Voir les opérations</button></div>
     <p class="muted">Dépensé ${eur0(s.spent)}, rentré ${eur0(s.income)}.${s.history ? ` Le trait montre ta moyenne des ${s.history} mois précédents.` : ""}</p>
     <div class="lines">${catLines || `<p class="muted">Rien encore ce mois-ci.</p>`}</div>
-    ${shownCats.length > 5 ? `<button class="btn ghost more" type="button" id="catsMore" aria-expanded="${catsOpen}">${catsOpen ? "Voir moins" : `Voir les ${shownCats.length} catégories`}</button>` : ""}
+    <div class="row between">${shownCats.length > 5 ? `<button class="btn ghost more" type="button" id="catsMore" aria-expanded="${catsOpen}">${catsOpen ? "Voir moins" : `Voir les ${shownCats.length} catégories`}</button>` : "<span></span>"}<button class="linkbtn" type="button" id="btnCaps">${Object.keys(caps).length ? "Modifier les plafonds" : "Fixer des plafonds"}</button></div>
   </section>
+  ${lastHtml}
 
   ${reimbHtml}
   ${s.upcoming.length ? `<section class="card stack"><h2>Encore à payer ce mois-ci</h2><div class="lines">${s.upcoming.map(c =>
@@ -248,9 +307,17 @@ function renderMois() {
       ${p.balance != null ? `<div class="line"><span>Épargne libre sur le ${esc(p.acc.name)}</span><span class="money">${eur(p.balance - Math.max(0, p.conges))}</span></div>` : ""}
       ${p.debt > 0 && p.conges > 0 ? `<button class="btn" type="button" data-cover="${p.acc.id}">Couvrir l'avance avec les congés (${eur(Math.min(p.debt, p.conges))})</button>` : ""}
     </div>`).join("")}
+    ${goalHtml}
   </section>`;
   $("btnSetBal")?.addEventListener("click", () => editAccount(s.main));
   $("catsMore")?.addEventListener("click", () => { catsOpen = !catsOpen; renderMois(); });
+  $("btnCaps").onclick = () => editCaps(s);
+  $("goalSet")?.addEventListener("click", () => editGoal(s));
+  $("fcAdd")?.addEventListener("click", () => editPlanned(null));
+  for (const b of el.querySelectorAll("[data-plan]")) b.onclick = () => editPlanned((S.settings().planned || []).find(p => p.id === b.dataset.plan));
+  for (const b of el.querySelectorAll("[data-seen]")) b.onclick = () => S.saveSettings({ alertsSeen: [...(S.settings().alertsSeen || []), b.dataset.seen].slice(-300) });
+  for (const b of el.querySelectorAll("[data-allops]")) b.onclick = () => { resetOpsFilter(); opsFilter.per = "all"; syncOpsInputs(); opsFilter.acc = b.dataset.allops; show("ops"); };
+  if (fc) drawForecast($("fcSvg"), fc, lowTh);
   $("goOps").onclick = () => { opsMonth = s.month; resetOpsFilter(); opsFilter.acc = s.main.id; show("ops"); };
   // une catégorie -> ses opérations du mois ; une grosse dépense -> sa fiche
   for (const b of el.querySelectorAll("[data-cat]")) b.onclick = () => {
@@ -272,6 +339,237 @@ function renderMois() {
     S.save("accounts", { ...a, pots: { ...a.pots, moves: [...(a.pots.moves || []), { date: L.todayStr(), amount }] } });
     toast(`${eur(amount)} de congés utilisés pour rembourser l'avance.`);
   };
+}
+
+/* ---------- prévision : courbe ---------- */
+let fcRO = null;
+function drawForecast(svg, fc, low) {
+  if (!svg) return;
+  fcRO?.disconnect();
+  const draw = () => {
+    const W = svg.clientWidth || 320, H = svg.clientHeight || 180, l = 6, r = 6, t = 26, b = 24;
+    const vals = fc.points.map(p => p.bal).concat([low]);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const pad = (hi - lo) * .08 || 50; lo -= pad; hi += pad;
+    const n = fc.points.length - 1;
+    const X = i => l + i / n * (W - l - r), Y = v => t + (hi - v) / (hi - lo) * (H - t - b);
+    const line = fc.points.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(p.bal).toFixed(1)}`).join("");
+    const mi = fc.points.findIndex(p => p.date === fc.min.date);
+    const step = W < 520 ? 14 : 7;
+    let ticks = "";
+    for (let i = step; i < n; i += step) ticks += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(dShort(fc.points[i].date).replace(/(\d+) (\w{3,4})\w*/, "$1 $2."))}</text>`;
+    const evs = fc.events.filter(e => e.amount > 0).map(e => { const i = fc.points.findIndex(p => p.date === e.date); return i < 0 ? "" : `<circle cx="${X(i)}" cy="${Y(fc.points[i].bal)}" r="3.5" fill="var(--go)"/>`; }).join("");
+    const mx = X(mi), anchor = mx > W * .7 ? "end" : mx < W * .3 ? "start" : "middle";
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.innerHTML = `
+      <path d="${line}L${X(n)} ${H - b}L${X(0)} ${H - b}Z" fill="var(--accent-soft)"/>
+      <line x1="${l}" x2="${W - r}" y1="${Y(low)}" y2="${Y(low)}" stroke="var(--hot)" stroke-width="1.2" stroke-dasharray="4 4"/>
+      <text x="${l + 2}" y="${Y(low) - 5}">seuil ${esc(eur0(low))}</text>
+      <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+      ${evs}
+      <circle cx="${X(0)}" cy="${Y(fc.start)}" r="4" fill="var(--accent)"/>
+      <text x="${X(0) + 2}" y="${Math.max(14, Y(fc.start) - 9)}">auj. ${esc(eur0(fc.start))}</text>
+      ${mi > 0 && fc.min.bal < fc.start ? `<circle cx="${mx}" cy="${Y(fc.min.bal)}" r="5" fill="${fc.min.bal < low ? "var(--hot)" : "var(--mid)"}"/><text x="${mx}" y="${Math.min(H - b - 4, Y(fc.min.bal) + 18)}" text-anchor="${anchor}">${esc(dShort(fc.min.date))} : ${esc(eur0(fc.min.bal))}</text>` : ""}
+      ${ticks}`;
+  };
+  fcRO = new ResizeObserver(draw); fcRO.observe(svg);
+}
+
+/* ---------- rentrées prévues (cachets…) ---------- */
+function editPlanned(p) {
+  const isNew = !p;
+  const x = p || { id: S.uid(), date: L.todayStr(), amount: "", label: "" };
+  openDialog(`<h2>${isNew ? "Rentrée prévue" : "Modifier la rentrée prévue"}</h2>
+    <p class="muted">Un cachet ou un salaire que tu attends. Il compte dans la prévision jusqu'à ce qu'il arrive sur le compte.</p>
+    <div class="grid2">
+      <div class="field"><label for="pAmt">Montant (€)</label><input id="pAmt" name="amount" inputmode="decimal" required value="${x.amount === "" ? "" : String(x.amount).replace(".", ",")}" placeholder="0,00"></div>
+      <div class="field"><label for="pDate">Date prévue</label><input type="date" id="pDate" name="date" required value="${esc(x.date)}"></div>
+    </div>
+    <div class="field"><label for="pLab">Pour quoi</label><input id="pLab" name="label" value="${esc(x.label)}" placeholder="Cachet Live Nation, salaire…"></div>
+    ${dlgButtons(isNew ? "" : "Supprimer")}`,
+  fd => {
+    const amount = Math.abs(num(fd.get("amount")));
+    if (!amount) return false;
+    const list = (S.settings().planned || []).filter(q => q.id !== x.id);
+    S.saveSettings({ planned: [...list, { ...x, amount, date: fd.get("date"), label: fd.get("label").trim() }] });
+    toast("Rentrée prévue enregistrée.");
+  }, { onDelete: () => { S.saveSettings({ planned: (S.settings().planned || []).filter(q => q.id !== x.id) }); toast("Supprimée."); } });
+}
+
+/* ---------- plafonds par catégorie ---------- */
+function editCaps(s) {
+  const caps = S.settings().caps || {};
+  const avg = Object.fromEntries(s.cats.map(c => [c.cat, c.avg]));
+  const list = L.CATS.filter(c => c.type === "dep");
+  openDialog(`<h2>Plafonds par catégorie</h2>
+    <p class="muted">Un montant par mois, seulement là où tu en veux un. Laisse vide pour ne pas en mettre. La barre passe à l'orange à 80 % et au rouge au-dessus.</p>
+    <div class="caps">${list.map(c => `<div class="field capf"><label for="cap-${c.id}">${esc(c.name)}${avg[c.id] ? ` <span class="muted">(moy. ${eur0(avg[c.id])})</span>` : ""}</label>
+      <input id="cap-${c.id}" name="${c.id}" inputmode="decimal" value="${caps[c.id] ? String(caps[c.id]).replace(".", ",") : ""}" placeholder="${avg[c.id] ? Math.round(avg[c.id] / 10) * 10 : ""}"></div>`).join("")}</div>
+    ${dlgButtons("")}`,
+  fd => {
+    const out = {};
+    for (const c of list) { const v = num(fd.get(c.id)); if (v > 0) out[c.id] = v; }
+    S.saveSettings({ caps: out });
+    toast("Plafonds enregistrés.");
+  });
+}
+
+/* ---------- objectif d'épargne ---------- */
+function editGoal(s) {
+  const g = S.settings().goal || {};
+  const sugg = s.avgOut ? Math.round(s.avgOut * 3 / 100) * 100 : "";
+  openDialog(`<h2>Objectif d'épargne</h2>
+    <p class="muted">Compté sur tes livrets d'épargne de secours, sans l'argent des congés spectacles.${sugg ? ` 3 mois de dépenses, c'est environ ${eur0(sugg)}.` : ""}</p>
+    <div class="field"><label for="gName">Nom</label><input id="gName" name="name" value="${esc(g.name || "Matelas pour les mois creux")}"></div>
+    <div class="grid2">
+      <div class="field"><label for="gAmt">Montant visé (€)</label><input id="gAmt" name="target" inputmode="decimal" required value="${g.target ? String(g.target).replace(".", ",") : sugg}"></div>
+      <div class="field"><label for="gMonth">Pour quand</label><input type="month" id="gMonth" name="month" value="${esc(g.month || "")}"></div>
+    </div>
+    ${dlgButtons(g.target ? "Retirer l'objectif" : "")}`,
+  fd => {
+    const target = num(fd.get("target"));
+    if (!(target > 0)) return false;
+    S.saveSettings({ goal: { name: fd.get("name").trim(), target, month: fd.get("month") || "" } });
+    toast("Objectif enregistré.");
+  }, { onDelete: () => { S.saveSettings({ goal: null }); toast("Objectif retiré."); } });
+}
+
+/* ---------- réglages des alertes ---------- */
+function renderAlertCfg() {
+  const el = $("alertBody"); if (!el) return;
+  const st = S.settings(), c = F.alertCfg(st);
+  const rows = [
+    ["big", `Dépense de plus de ${eur0(st.bigSpend || 150)} (réglable plus bas)`],
+    ["unusual", "Prélèvement plus cher que d'habitude"],
+    ["newPrlv", "Nouveau prélèvement"],
+    ["cap", "Plafond de catégorie dépassé"],
+    ["late", "Note de frais envoyée il y a plus de 30 jours et pas remboursée"],
+  ];
+  el.innerHTML = `<p class="muted">Elles s'affichent en haut de Ce mois quand tu ouvres l'appli et après chaque synchro.</p>
+    <div class="field"><label for="alLow">Prévenir si le solde prévu passe sous (€)</label><input id="alLow" inputmode="decimal" placeholder="${esc(String(st.cushion ?? 100))} (ton coussin)" value="${c.low == null || c.low === "" ? "" : String(c.low).replace(".", ",")}"></div>
+    ${rows.map(([k, t]) => `<label class="check"><input type="checkbox" data-al="${k}" ${c[k] ? "checked" : ""}> ${esc(t)}</label>`).join("")}
+    ${(st.alertsSeen || []).length ? `<button class="linkbtn" type="button" id="alReset">Réafficher les alertes masquées</button>` : ""}`;
+  $("alLow").onchange = e => { const v = num(e.target.value); S.saveSettings({ alerts: { ...F.alertCfg(S.settings()), low: e.target.value.trim() === "" || isNaN(v) ? null : v } }); };
+  for (const cb of el.querySelectorAll("[data-al]")) cb.onchange = () => S.saveSettings({ alerts: { ...F.alertCfg(S.settings()), [cb.dataset.al]: cb.checked } });
+  $("alReset")?.addEventListener("click", () => S.saveSettings({ alertsSeen: [] }));
+}
+
+/* ---------- compte joint à deux ---------- */
+let jointMonth = "";
+const firstName = s => s ? s.charAt(0) + s.slice(1).toLowerCase() : "";
+function jointPeople(txs) {
+  const names = new Map();
+  for (const t of txs) {
+    const m = L.normLabel(t.label + " " + (t.detail || "")).match(/ (?:VIR(?:EMENT)?(?: SEPA)?(?: DE)?|DE) (?:M|MR|MME|MLLE|MADAME|MONSIEUR) ([A-Z]+) /);
+    if (m && t.amount > 0) names.set(m[1], (names.get(m[1]) || 0) + 1);
+  }
+  return [...names.keys()];
+}
+function renderJoint() {
+  const card = $("jointCard"); if (!card) return;
+  const acc = S.list("accounts").find(L.isJointAcc);
+  const all = acc ? S.list("txs").filter(t => t.accountId === acc.id) : [];
+  card.hidden = !all.length;
+  if (!all.length) return;
+  if (!jointMonth) jointMonth = L.ym(L.todayStr());
+  const cfg = S.settings().joint || {};
+  const people = jointPeople(all);
+  const meKey = (cfg.meKey || (people.includes("EDDY") ? "EDDY" : people[0] || "")).toUpperCase();
+  const otherKey = (cfg.otherKey || people.find(p => p !== meKey) || "").toUpperCase();
+  const me = cfg.me || firstName(meKey) || "Moi", other = cfg.other || firstName(otherKey) || "L'autre titulaire";
+  const share = cfg.share ?? 50;
+  const txs = all.filter(t => L.ym(t.date) === jointMonth);
+  const who = t => { const n = L.normLabel(t.label + " " + (t.detail || "")); return meKey && n.includes(" " + meKey + " ") ? "me" : otherKey && n.includes(" " + otherKey + " ") ? "other" : ""; };
+  const ins = txs.filter(t => t.amount > 0);
+  const paidMe = ins.filter(t => who(t) === "me").reduce((a, t) => a + t.amount, 0);
+  const paidOther = ins.filter(t => who(t) === "other").reduce((a, t) => a + t.amount, 0);
+  const otherIn = ins.filter(t => !who(t)).reduce((a, t) => a + t.amount, 0);
+  const outs = txs.filter(t => t.amount < 0 && L.catType(t.cat) !== "int");
+  const byCat = new Map();
+  for (const t of outs) byCat.set(t.cat, (byCat.get(t.cat) || 0) - t.amount);
+  const spent = outs.reduce((a, t) => a - t.amount, 0);
+  const dueMe = spent * share / 100;
+  const diff = paidMe - dueMe;
+  const verdict = !spent ? "" : Math.abs(diff) < 30 ? `C'est équilibré à ${eur0(Math.abs(diff))} près ce mois-ci.`
+    : diff > 0 ? `${esc(me)} a versé ${eur0(diff)} de plus que sa part.` : `Il manque ${eur0(-diff)} de la part de ${esc(me)}.`;
+  card.innerHTML = `<div class="row between"><h2>${esc(acc.name)} à deux</h2><button class="linkbtn" type="button" id="jCfg">Répartition</button></div>
+    <div class="row between monthnav"><button class="btn ghost" type="button" id="jPrev" aria-label="Mois précédent">‹</button><b>${esc(mLong(jointMonth).replace(/^./, c => c.toUpperCase()))}</b><button class="btn ghost" type="button" id="jNext" aria-label="Mois suivant">›</button></div>
+    <div class="grid2"><div class="who"><span class="muted">${esc(me)} a versé</span><b>${eur0(paidMe)}</b></div><div class="who"><span class="muted">${esc(other)} a versé</span><b>${eur0(paidOther)}</b></div></div>
+    <div class="lines">${[...byCat].sort((a, b) => b[1] - a[1]).map(([c, v]) => `<div class="line withico">${ico(c)}<span>${esc(catName(c) || c)}</span><span class="money">${eur0(v)}</span></div>`).join("")}
+      <div class="line"><span><b>Dépenses communes</b></span><span class="money"><b>${eur0(spent)}</b></span>${otherIn ? `<span class="sub">Autres rentrées sur le compte : ${eur0(otherIn)}</span>` : ""}</div></div>
+    ${spent ? `<p class="note"><b>Répartition : ${esc(me)} ${share} %, ${esc(other)} ${100 - share} %.</b> ${verdict}</p>` : `<p class="muted">Pas de dépense ce mois-ci.</p>`}`;
+  const move = k => { const [y, m] = jointMonth.split("-").map(Number); const d = new Date(y, m - 1 + k, 1); jointMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; renderJoint(); };
+  $("jPrev").onclick = () => move(-1); $("jNext").onclick = () => move(1);
+  $("jCfg").onclick = () => openDialog(`<h2>Répartition du compte joint</h2>
+    <p class="muted">Les virements sont reconnus grâce au prénom dans le libellé de la banque.</p>
+    <div class="grid2"><div class="field"><label for="jMe">Toi</label><input id="jMe" name="me" value="${esc(me)}"></div><div class="field"><label for="jOther">L'autre titulaire</label><input id="jOther" name="other" value="${esc(other)}"></div></div>
+    <div class="field"><label for="jShare">Ta part des dépenses (%)</label><input id="jShare" name="share" inputmode="numeric" value="${share}"></div>
+    ${dlgButtons("")}`, fd => {
+      const sh = Math.max(0, Math.min(100, Math.round(num(fd.get("share")))));
+      const meN = fd.get("me").trim(), otN = fd.get("other").trim();
+      const key = n => L.deaccent(n).toUpperCase().split(/\s+/)[0];
+      S.saveSettings({ joint: { me: meN, other: otN, meKey: key(meN), otherKey: key(otN), share: isNaN(sh) ? 50 : sh } });
+    });
+}
+
+/* ---------- code à l'ouverture (propre à chaque appareil) ---------- */
+const PIN = "regie_pin", UNLOCK = "regie_unlock";
+const pinGet = () => { try { return JSON.parse(localStorage.getItem(PIN) || "null"); } catch { return null; } };
+async function pinHash(code, salt) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + code));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function lockNow() {
+  const p = pinGet(); if (!p) return;
+  const el = $("lock"); let typed = "";
+  el.hidden = false; document.body.classList.add("locked");
+  const paint = (msg = "") => {
+    el.innerHTML = `<div class="lockbox"><h2>Code de Régie</h2>
+      <div class="pin" aria-label="${typed.length} chiffres tapés sur 4">${[0, 1, 2, 3].map(i => `<span class="${i < typed.length ? "f" : ""}"></span>`).join("")}</div>
+      <p class="status" role="status">${esc(msg)}</p>
+      <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "", 0, "⌫"].map(k => k === "" ? "<span></span>" : `<button type="button" data-k="${k}">${k}</button>`).join("")}</div>
+      <button class="linkbtn" type="button" id="pinForgot">Code oublié ?</button></div>`;
+    for (const b of el.querySelectorAll("[data-k]")) b.onclick = () => key(b.dataset.k);
+    $("pinForgot").onclick = () => paint("Efface les données du site dans les réglages du navigateur, puis reconnecte Dropbox : tout revient, sans code.");
+  };
+  const key = async k => {
+    if (k === "⌫") typed = typed.slice(0, -1); else if (typed.length < 4) typed += k;
+    paint();
+    if (typed.length === 4) {
+      if (await pinHash(typed, p.salt) === p.hash) { try { sessionStorage.setItem(UNLOCK, String(Date.now())); } catch {} el.hidden = true; el.innerHTML = ""; document.body.classList.remove("locked"); document.removeEventListener("keydown", onKey); }
+      else { typed = ""; paint("Ce n'est pas le bon code."); }
+    }
+  };
+  const onKey = e => { if (/^\d$/.test(e.key)) key(e.key); else if (e.key === "Backspace") key("⌫"); };
+  document.addEventListener("keydown", onKey);
+  paint();
+}
+function needLock() {
+  if (!pinGet()) return false;
+  let u = 0; try { u = Number(sessionStorage.getItem(UNLOCK) || 0); } catch {}
+  return !u;
+}
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") hiddenAt = Date.now();
+  else if (pinGet() && hiddenAt && Date.now() - hiddenAt > 5 * 60e3 && $("lock").hidden) { try { sessionStorage.removeItem(UNLOCK); } catch {} lockNow(); }
+});
+function renderPinCfg() {
+  const el = $("pinBody"); if (!el) return;
+  const on = !!pinGet();
+  el.innerHTML = `<p class="muted">${on ? "Un code est demandé à l'ouverture sur cet appareil, et après 5 minutes en arrière-plan." : "Demande un code à 4 chiffres à l'ouverture de l'appli. Il est propre à chaque appareil (ordi, téléphone)."}</p>
+    <div class="row"><button class="btn" type="button" id="pinSet">${on ? "Changer le code" : "Mettre un code"}</button>${on ? `<button class="btn ghost" type="button" id="pinOff">Retirer le code</button>` : ""}</div>`;
+  $("pinSet").onclick = () => openDialog(`<h2>${on ? "Nouveau code" : "Code à l'ouverture"}</h2>
+    <div class="grid2"><div class="field"><label for="pin1">4 chiffres</label><input id="pin1" name="a" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"></div>
+    <div class="field"><label for="pin2">Encore une fois</label><input id="pin2" name="b" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"></div></div>
+    <p class="muted">Si tu l'oublies : efface les données du site dans le navigateur et reconnecte Dropbox, tes données reviennent.</p>
+    ${dlgButtons("")}`, fd => {
+      const a = fd.get("a"), b = fd.get("b");
+      if (!/^\d{4}$/.test(a) || a !== b) { $("pin2").setCustomValidity("Les deux codes ne sont pas identiques."); $("pin2").reportValidity(); $("pin2").setCustomValidity(""); return false; }
+      const salt = S.uid();
+      pinHash(a, salt).then(hash => { try { localStorage.setItem(PIN, JSON.stringify({ salt, hash })); sessionStorage.setItem(UNLOCK, String(Date.now())); } catch {} renderPinCfg(); toast("Code enregistré."); });
+    });
+  $("pinOff")?.addEventListener("click", () => { try { localStorage.removeItem(PIN); } catch {} renderPinCfg(); toast("Code retiré."); });
 }
 
 /* ---------- Opérations ---------- */
@@ -469,6 +767,7 @@ function editTx(tx) {
     ${imported ? "" : `<div class="field"><label for="eAcc">Compte</label><select id="eAcc" name="acc">${accs.map(a => `<option value="${a.id}"${a.id === t.accountId ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></div>`}
     ${S.list("accounts").find(a => a.id === t.accountId)?.pots ? `<div class="field"><label for="ePot">Enveloppe</label><select id="ePot" name="pot"><option value="">Automatique : ${esc(L.POTS[L.autoPot(t)])}</option>${Object.entries(L.POTS).map(([k, v]) => `<option value="${k}"${t.pot === k ? " selected" : ""}>${v}</option>`).join("")}</select></div>` : ""}
     ${imported && key ? `<label class="check"><input type="checkbox" name="rule" checked> Ranger aussi les autres opérations « ${esc(L.cleanLabel(t.label))} » dans cette catégorie, et les prochaines</label>` : ""}
+    ${isNew ? "" : `<div class="docbox" id="docBox"></div>`}
     ${dlgButtons(isNew ? "" : "Supprimer")}`,
   fd => {
     const cat = fd.get("cat");
@@ -485,6 +784,7 @@ function editTx(tx) {
   }, {
     onDelete: () => { S.remove("txs", t); toast("Supprimée."); },
     onOpen: () => {
+      if (!isNew) docBox(t);
       for (const b of dlgForm.querySelectorAll("[data-link]")) b.onclick = () => {
         const a = fapi(); if (!a) return needFrais();
         const x = a.expenses().find(e => e.id === b.dataset.link); if (!x) return;
@@ -499,6 +799,37 @@ function editTx(tx) {
     },
   });
 }
+/* ---------- justificatif joint à une opération (photo ou PDF dans Dropbox) ---------- */
+function docBox(t0) {
+  const box = $("docBox"); if (!box) return;
+  const t = S.list("txs").find(x => x.id === t0.id) || t0;
+  const doc = t.doc;
+  box.innerHTML = doc
+    ? `<b>Justificatif</b><div class="docrow"><span class="docico" aria-hidden="true">${/pdf/i.test(doc.type || doc.name) ? "PDF" : "IMG"}</span><span class="grow">${esc(doc.name)}<span class="muted"> · Dropbox, ${esc(doc.path.split("/").slice(0, -1).join("/"))}</span></span></div>
+       <div class="row"><button type="button" class="btn" id="docOpen">Ouvrir</button><button type="button" class="btn ghost" id="docDel" data-confirm="Appuie encore pour retirer">Retirer</button></div>`
+    : `<b>Justificatif</b><p class="muted">${S.isConnected() ? "Une photo ou un PDF (facture, garantie…), rangé dans ton Dropbox." : "Connecte Dropbox pour joindre une photo ou un PDF."}</p>
+       ${S.isConnected() ? `<label class="btn filebtn">Ajouter une photo ou un PDF<input type="file" id="docFile" accept="image/*,application/pdf" hidden></label>` : ""}`;
+  $("docFile")?.addEventListener("change", async e => {
+    const f = e.target.files[0]; if (!f) return;
+    box.innerHTML = `<b>Justificatif</b><p class="muted">Envoi vers Dropbox…</p>`;
+    try { const d = await S.uploadDoc(t.id, t.date, f); S.save("txs", { ...S.list("txs").find(x => x.id === t.id), doc: d }); toast("Justificatif ajouté."); }
+    catch { toast("L'envoi vers Dropbox n'a pas marché. Réessaie."); }
+    docBox(t);
+  });
+  $("docOpen")?.addEventListener("click", async () => {
+    const w = window.open("about:blank", "_blank");
+    try { const u = await S.docLink(doc.path); if (w) w.location = u; else location.href = u; }
+    catch { w?.close(); toast("Impossible d'ouvrir le justificatif. Vérifie la connexion."); }
+  });
+  $("docDel")?.addEventListener("click", async e => {
+    const b = e.currentTarget;
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = b.dataset.confirm; return; }
+    try { await S.deleteDoc(doc.path); } catch {}
+    const cur = S.list("txs").find(x => x.id === t.id); const { doc: _, ...rest } = cur; S.save("txs", { ...rest, doc: null });
+    toast("Justificatif retiré."); docBox(t);
+  });
+}
+
 function applyRule(key, cat, exceptId) {
   const old = S.list("rules").find(r => r.key === key);
   S.save("rules", { ...(old || {}), key, cat });
@@ -609,6 +940,9 @@ function renderComptes() {
   for (const b of $("chargeList").querySelectorAll("[data-ch]")) b.onclick = () => editCharge(S.list("charges").find(c => c.id === b.dataset.ch));
   renderSuggest($("chargeSuggest"));
   renderBank();
+  renderAlertCfg();
+  renderJoint();
+  renderPinCfg();
   const st = S.settings();
   if (document.activeElement !== $("sCushion")) $("sCushion").value = String(st.cushion).replace(".", ",");
   if (document.activeElement !== $("sBig")) $("sBig").value = String(st.bigSpend).replace(".", ",");
@@ -898,6 +1232,7 @@ function fixCats() {
   if (upd.length) S.save("txs", upd);
 }
 async function boot() {
+  if (needLock()) lockNow();
   if (S.isConnected()) await S.sync();
   if (S.isEmpty()) S.seed("accounts", L.defaultAccounts());
   fixCats();
