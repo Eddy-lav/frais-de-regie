@@ -754,6 +754,16 @@ const BANK_ERR = {
   http: "La banque ou Enable Banking a refusé la demande.",
 };
 let bankMsg = "", bankBusy = false, bankBanks = null, bankDraft = {};
+let bankBals = {}, bankPeeked = false;
+// solde actuel de chaque compte de la banque, pour les reconnaître
+async function bankPeek() {
+  const c = bankCfg(), ses = c.session;
+  if (bankPeeked || !ses || !(daysLeft(ses.validUntil) >= 0)) return;
+  bankPeeked = true;
+  const got = await Promise.all(ses.accounts.map(a => B.fetchBalance(c, a.uid).then(b => [a.uid, b], () => [a.uid, null])));
+  bankBals = Object.fromEntries(got.filter(([, b]) => b && !isNaN(b.amount)));
+  if (tab === "comptes") renderBank();
+}
 function renderBank() {
   const c = bankCfg(), el = $("bankBody");
   const ses = c.session, left = daysLeft(ses?.validUntil), ok = ses && left != null && left >= 0;
@@ -802,9 +812,10 @@ function renderBank() {
   const map = c.map || {};
   el.innerHTML = `<p class="muted">Reliée à ${esc(ses.bank || c.bankName || "ta banque")} jusqu'au ${esc(dShort(ses.validUntil.slice(0, 10)))}.${c.lastSync ? ` Dernière synchro : ${esc(new Date(c.lastSync).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }))}.` : ""}</p>
     ${left <= 14 ? `<p class="note">L'accès expire dans ${left} jour${left > 1 ? "s" : ""}. <button class="linkbtn" type="button" id="bkRenew">Le renouveler</button></p>` : ""}
-    <div class="lines">${ses.accounts.map(a => `<div class="line"><span>${esc(a.name || a.product || "Compte")}</span><span class="sub">${esc(a.iban ? "…" + a.iban.slice(-4) : "")}</span>
+    <div class="lines">${ses.accounts.map(a => `<div class="line"><span>${esc(B.kindLabel(a.product) || "Compte")}${/\bou (m|mme|madame|monsieur)\b/i.test(a.name || "") ? " joint" : ""}<span class="sub bkname">${esc(a.name || "")}</span></span><span class="sub">${esc(a.iban ? "…" + a.iban.slice(-4) : "")}${bankBals[a.uid] ? ` · solde ${esc(eur(bankBals[a.uid].amount))}` : ""}</span>
       <div class="acts"><select data-bk="${esc(a.uid)}" aria-label="Compte Régie pour ${esc(a.name)}"><option value="">Ne pas synchroniser</option>${accs.map(x => `<option value="${x.id}"${map[a.uid] === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div></div>`).join("")}</div>
     ${msg}<button class="linkbtn" type="button" id="bkOff">Déconnecter la banque</button>`;
+  bankPeek();
   for (const sel of el.querySelectorAll("[data-bk]")) sel.onchange = () => saveBank({ map: { ...bankCfg().map, [sel.dataset.bk]: sel.value } });
   $("bkRenew")?.addEventListener("click", () => { saveBank({ session: { ...ses, validUntil: "" } }); renderBank(); });
   $("bkOff").onclick = () => {
@@ -883,7 +894,8 @@ async function boot() {
   if (["ops", "frais", "comptes", "import"].includes(h)) show(h); else render();
   // synchro automatique à l'ouverture, au plus toutes les 4 heures
   const lb = bankCfg().lastSync;
-  if (!lb || Date.now() - Date.parse(lb) > 4 * 3600e3) bankSync(false);
+  // (pas juste après avoir relié la banque : il faut d'abord vérifier les comptes)
+  if (!fromBank && lb && Date.now() - Date.parse(lb) > 4 * 3600e3) bankSync(false);
 }
 boot();
 

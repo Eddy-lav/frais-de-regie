@@ -49,12 +49,15 @@ export async function finishAuth(cfg, code) {
 export function guessAccount(ba, accounts) {
   const s = (ba.name + " " + ba.product).toLowerCase();
   const by = re => accounts.find(a => re.test(a.name.toLowerCase()))?.id;
-  if (/joint/.test(s)) return by(/joint/) || "";
+  if (/tirelire|[ée]pargne|livret(?! a\b)|pel\b|cel\b/.test(s)) return "";
+  if (/joint|\bou (m|mme|mr|mlle)\b|\bou madame|\bou monsieur/.test(s)) return by(/joint/) || "";
   if (/ldds|d[ée]veloppement durable/.test(s)) return by(/ldds/) || "";
   if (/livret a\b|livret a$/.test(s)) return by(/livret a/) || "";
   if (/assurance|vie/.test(s)) return by(/assurance/) || "";
   if (/pr[eê]t|cr[ée]dit/.test(s)) return by(/pr[eê]t/) || "";
-  return accounts.find(a => a.main)?.id || "";
+  // le compte principal seulement pour un compte courant à un seul titulaire
+  if (/ch[eè]que|courant|d[ée]p[oô]t/.test(s)) return accounts.find(a => a.main)?.id || "";
+  return "";
 }
 
 export async function fetchTxs(cfg, uid, dateFrom) {
@@ -107,4 +110,12 @@ export function dropKnown(parsed, accountId, existing) {
     if (m) { used.add(m.id); return false; }
     return true;
   });
+}
+
+// nom lisible du type de compte renvoyé par la banque
+export function kindLabel(product) {
+  const p = (product || "").trim().toLowerCase();
+  if (!p) return "";
+  if (/ch[eè]que|courant/.test(p)) return "Compte courant";
+  return p.charAt(0).toUpperCase() + p.slice(1);
 }
