@@ -1227,6 +1227,12 @@ function fixBank1205() {
   if (del.length || mov.length) S.saveSettings({ fixBank1205: true });
 }
 
+// nom des paiements par carte arrivés par la synchro bancaire avant le correctif du 08/12/2026
+function fixCardLabels() {
+  const upd = S.list("txs").map(B.repairCardLabel).filter(Boolean);
+  if (upd.length) S.save("txs", upd);
+}
+
 function fixCats() {
   const upd = L.fixCats(S.list("txs"), S.list("accounts"));
   if (upd.length) S.save("txs", upd);
@@ -1237,6 +1243,7 @@ async function boot() {
   if (S.isEmpty()) S.seed("accounts", L.defaultAccounts());
   fixCats();
   fixBank1205();
+  fixCardLabels();
   const fromBank = await bankReturn();
   const h = fromBank ? "comptes" : location.hash.slice(1);
   if (["ops", "frais", "comptes", "import"].includes(h)) show(h); else render();
