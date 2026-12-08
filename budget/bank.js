@@ -95,10 +95,21 @@ export function toParsed(t) {
   if (t.credit_debit_indicator === "DBIT") amount = -Math.abs(amount); else if (t.credit_debit_indicator === "CRDT") amount = Math.abs(amount);
   const other = amount < 0 ? t.creditor?.name : t.debtor?.name;
   const rem = (t.remittance_information || []).map(x => String(x).trim()).filter(Boolean);
-  const label = (other || rem[0] || t.bank_transaction_code?.description || "Opération").trim();
-  const detail = rem.filter(x => x !== label).join(" · ");
+  // paiement par carte : la 1re ligne n'est que la date et le n° de carte (« 061226 CB****7368 »), le commerçant vient après
+  const label = (other || rem.find(x => !isCardRef(x)) || rem[0] || t.bank_transaction_code?.description || "Opération").trim();
+  const detail = rem.filter(x => x !== label && !isCardRef(x)).join(" · ");
   const id = t.entry_reference || t.transaction_id || "";
   return { date, amount: Math.round(amount * 100) / 100, label, detail, bankCat: "", ...(id ? { fitid: "eb:" + id } : {}) };
+}
+
+export const isCardRef = s => /^\d{6}\s*CB\*+\d+$/i.test(String(s || "").trim());
+
+// Répare une opération déjà synchronisée dont le nom est resté « 061226 CB****7368 » : le commerçant est dans le détail.
+export function repairCardLabel(t) {
+  if (!(t.key || "").includes("|eb:") || !isCardRef(t.label)) return null;
+  const parts = String(t.detail || "").split(" · ").map(x => x.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  return { ...t, label: parts[0], detail: parts.slice(1).join(" · ") };
 }
 
 // Retire ce qui est déjà là par un import de relevé (même compte, même montant, 4 jours d'écart au plus).
